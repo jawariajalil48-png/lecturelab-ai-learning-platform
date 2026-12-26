@@ -1,0 +1,100 @@
+# LectureLab — Phase 2 report (AI models)
+
+Date: 2026-12-19. Scope: classification + two Linear Regressions only.
+No agent, graph database, Learning DNA or UI started. All metrics below are
+from running `python -m ai_models.train_all` locally (seed 42, 80/20 splits);
+11 unit tests pass (`python -m unittest discover -s tests -v`).
+
+## 1. Classification — Student Academic Outcome Predictor (10 marks)
+- Dataset UCI 697, 4,424 rows; train 3,539 / test 885, stratified split.
+- Classes: Graduate 2,209, Dropout 1,421, Enrolled 794 (imbalanced).
+- **Leakage prevention:** 24 enrolment-time features used; the 12
+  1st/2nd-semester "Curricular units" columns excluded. Column names
+  stripped (hidden tab). Categorical codes one-hot encoded, numeric scaled,
+  preprocessing fitted inside the pipeline on training data only.
+- Results (test set):
+
+  | Model | Accuracy | Precision (macro) | Recall (macro) | F1 (macro) |
+  |---|---:|---:|---:|---:|
+  | Random Forest (primary) | 0.6407 | 0.5684 | 0.5225 | 0.5100 |
+  | Logistic Regression (baseline) | 0.5718 | 0.5614 | 0.5605 | 0.5481 |
+
+- Random Forest F1 per class: Dropout 0.626, Enrolled 0.162, Graduate 0.742.
+  Confusion matrix (rows = actual Dropout/Enrolled/Graduate):
+  `[[175,12,97],[45,16,98],[55,11,376]]`.
+- **Honest reading:** the baseline beats Random Forest on macro F1 despite
+  lower accuracy, because Random Forest rarely predicts the small Enrolled
+  class. Enrolled is also inherently ambiguous at enrolment time (it means
+  "still studying after the normal duration", an intermediate state). We
+  report both models as-is and did not tune hyperparameters on the test
+  set to manufacture a better-looking number. A leaky model using semester
+  grades would score far higher and would be dishonest as "early" prediction.
+- New-student prediction works: example record → Graduate
+  (Dropout 0.180 / Enrolled 0.367 / Graduate 0.453) with plain-language
+  explanation. Probabilities are shown, never certainty.
+
+## 2. Regression 1 — Student Academic Score Predictor (part of 15)
+- UCI 320 **Portuguese-only** (`student-por.csv`, 649 rows; train 519 /
+  test 130). Mathematics not combined (382 overlapping students).
+- 20 selected features (G1, G2, studytime, failures, absences, age, parents'
+  education, travel time, free time, health + 9 categorical). One-hot
+  encoding; Linear Regression.
+- **MAE 0.748 grade points, RMSE 1.180, R² 0.857.**
+- Largest coefficient: G2 (+0.866 final-grade points per G2 point), then
+  G1 (+0.169), failures (−0.144). As documented, G1/G2 are earlier-period
+  grades: this estimates G3 after G2 exists, not on day one.
+- Worst test error: an actual G3 of 0 predicted as 9.37 — zero grades in
+  this dataset often mean the student did not sit/complete, which a linear
+  model cannot foresee. Median absolute error is 0.56.
+- Example new student → G3 ≈ 13.53 / 20.
+
+## 3. Regression 2 — Student Exam Score Predictor (part of 15)
+- Zenodo 18338186, 6,607 rows; train 5,285 / test 1,322. All 19 features;
+  missing categoricals handled as an explicit "Missing" category inside
+  the pipeline. Linear Regression.
+- **MAE 0.450 marks, RMSE 1.803, R² 0.770.**
+- **Provenance limitation (transparent):** the Zenodo README gives schema
+  but no collection provenance, and a same-name/same-size dataset circulates
+  on Kaggle under CC0. We cite the Zenodo DOI (CC BY 4.0) and treat this as
+  a modelling exercise, not evidence about a real population.
+- **Score of 101:** exactly one row (max 101, min 55), kept as-is and
+  documented. **Actual missing counts:** Teacher_Quality 78,
+  Parental_Education_Level 90, Distance_from_Home 67 — correcting the
+  README's 78/78/78.
+- RMSE ≫ MAE because a few test students scored far above what their
+  features suggest (worst error 28.0 marks; median absolute error 0.29).
+  Reported, not trimmed away.
+- Strongest numeric coefficients: Tutoring_Sessions +0.508 per session,
+  Hours_Studied +0.293 per hour, Attendance +0.199 per percentage point.
+- Example new student → Exam_Score ≈ 71.59 / 100.
+
+## Regression comparison
+| Model | Dataset | Target | Train | Test | MAE | R² |
+|---|---|---|---:|---:|---:|---:|
+| Regression 1 | UCI 320 Portuguese | G3 (0–20) | 519 | 130 | 0.748 | 0.857 |
+| Regression 2 | Zenodo Factors | Exam_Score (~55–101) | 5,285 | 1,322 | 0.450 | 0.770 |
+
+MAE units differ (grade points vs exam marks) because target scales differ;
+compare R² across models and MAE only within a model.
+
+## Files created / changed
+- `ai_models/evaluation.py` — metrics, actual-vs-predicted, comparison table.
+- `ai_models/classification.py`, `ai_models/regression_score.py`,
+  `ai_models/regression_exam.py` — load, preprocess, train, evaluate,
+  `predict_new_student()` for user-entered inputs, example records.
+- `ai_models/train_all.py` — runs all three, prints results, saves charts.
+- `ai_models/saved/*.joblib` — trained models (RF compressed, 17 MB;
+  git-ignored, regenerated by `train_all`).
+- `assets/` — confusion-matrix and two actual-vs-predicted charts.
+- `tests/test_ai_models.py` — 11 tests, all passing.
+- `.gitignore` updated for saved models.
+
+## Issues / notes for the viva
+1. Enrolled class is hard at enrolment time; baseline macro F1 > RF macro F1.
+   Both are reported; no test-set tuning was done.
+2. G3 = 0 rows and high Exam_Score outliers drive RMSE; MAE + median error
+   give the fairer typical picture.
+3. Zenodo provenance is thin (see above) — say so before sir asks.
+4. Still unknown: Gul's laptop OS/IDE/Python, Neo4j Desktop status, deadline.
+
+**Stopping after Phase 2 for approval, as instructed.**
